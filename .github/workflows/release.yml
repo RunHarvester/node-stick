@@ -1,0 +1,63 @@
+name: Release
+
+# A tag vX.Y.Z builds the install bundle and opens a draft release with it. The node itself (rh-node, ARMv7, without
+# the keychain) is built from the node-desktop tag named in NODE_DESKTOP_TAG.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  NODE_DESKTOP_TAG: v0.1.2
+
+jobs:
+  bundle:
+    name: Install bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version matches the tag
+        run: |
+          version="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::Cargo.toml has $version, tag is $GITHUB_REF_NAME"; exit 1; }
+          grep -q "^## \[$version\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target armv7-unknown-linux-musleabihf
+          rustup default stable
+          pip install --user cargo-zigbuild==0.20.1 ziglang==0.14.1
+      - name: rh-stick
+        run: cargo zigbuild --release --locked --target armv7-unknown-linux-musleabihf
+      - name: rh-helper.jar
+        run: scripts/build-helper.sh
+      - name: rh-node from node-desktop ${{ env.NODE_DESKTOP_TAG }}
+        run: |
+          git clone --depth 1 --branch "$NODE_DESKTOP_TAG" https://github.com/RunHarvester/node-desktop ../node-desktop
+          cd ../node-desktop
+          cargo zigbuild --locked --profile min-size -p rh-node --no-default-features --target armv7-unknown-linux-musleabihf
+      - name: Bundle
+        run: |
+          name="node-stick-$VERSION"
+          mkdir -p "$name/bin" "$name/stick"
+          cp target/armv7-unknown-linux-musleabihf/release/rh-stick helper/rh-helper.jar "$name/bin/"
+          cp ../node-desktop/target/armv7-unknown-linux-musleabihf/min-size/rh-node "$name/bin/"
+          cp stick/rh-stick.sh "$name/stick/"
+          cp install.ps1 uninstall.ps1 README.md CHANGELOG.md LICENSE NOTICE "$name/"
+          zip -r "$name.zip" "$name"
+          sha256sum "$name.zip" > SHA256SUMS.txt
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes-file notes.md \
+            "node-stick-$VERSION.zip" SHA256SUMS.txt

@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RunHarvester Stick</title>
+<style>
+:root{--canvas:#f4f5f8;--surface:#fff;--sunken:#eceef2;--control:#fff;--hover:rgba(0,0,0,.05);--text:#0e1118;--text2:#626875;--text3:#737987;--off:#a8adb7;--border:rgba(0,0,0,.09);--strong:rgba(0,0,0,.16);--brand:#c40828;--brandh:#b40423;--brandsoft:#fff1f3;--ok:#087a3e;--okbg:#ecfdf3;--oks:#12b053;--warn:#b54708;--warnbg:#fff6ed;--err:#b42318;--errbg:#fef3f2;--info:#176ba6;--infobg:#eff8ff;--down:#2563eb;--up:#475569;--track:#d2d4d9;--input:#fff}
+@media (prefers-color-scheme:dark){:root{--canvas:#0e1218;--surface:#1a1e23;--sunken:#12161b;--control:rgba(255,255,255,.08);--hover:rgba(255,255,255,.07);--text:#f5f6f8;--text2:#b8bec8;--text3:#8a93a1;--off:#626b78;--border:rgba(255,255,255,.1);--strong:rgba(255,255,255,.18);--brand:#d8173a;--brandh:#c40828;--brandsoft:rgba(216,23,58,.09);--ok:#4ade80;--okbg:rgba(54,199,108,.13);--oks:#36c76c;--warn:#fdba74;--warnbg:rgba(245,158,11,.14);--err:#fda29b;--errbg:rgba(242,95,92,.14);--info:#60a5fa;--infobg:rgba(77,163,255,.14);--down:#60a5fa;--up:#e2e8f0;--track:#3a4451;--input:rgba(0,0,0,.25)}}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--canvas);color:var(--text);font:13.5px/1.45 Manrope,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+.mono{font-family:"IBM Plex Mono",ui-monospace,"Cascadia Mono",Consolas,monospace}
+.app{display:flex;min-height:100%}
+nav{width:212px;flex:none;background:var(--sunken);border-right:1px solid var(--border);padding:14px 10px;display:flex;flex-direction:column;gap:2px}
+.logo{display:flex;align-items:center;gap:9px;padding:4px 8px 16px;font-weight:700;font-size:14px}
+.mark{width:22px;height:22px;border-radius:6px;background:#f0152a;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:800}
+nav button{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:6px;color:var(--text2)}
+nav button:hover{background:var(--hover)}nav button.on{background:var(--surface);color:var(--text);box-shadow:inset 0 0 0 1px var(--border)}
+nav svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav .grow{flex:1}nav .foot{color:var(--text3);font-size:11px;padding:6px 10px}
+main{flex:1;padding:22px 26px 40px;max-width:1080px}
+h1{font-size:18px;margin:0 0 4px}h2{font-size:13px;margin:0 0 12px;font-weight:700}
+.sub{color:var(--text3);margin:0 0 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:16px}
+.card.wide{grid-column:1/-1}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--border)}
+.row:first-of-type{border-top:0}.row .k{color:var(--text2)}.row .v{text-align:right;word-break:break-all}
+.label{font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.04em}
+.big{font-size:18px;font-weight:700}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:3px;font:600 11px/18px "IBM Plex Mono",ui-monospace,Consolas,monospace}
+.b-ok{background:var(--okbg);color:var(--ok)}.b-warn{background:var(--warnbg);color:var(--warn)}.b-err{background:var(--errbg);color:var(--err)}.b-off{background:var(--hover);color:var(--text3)}.b-info{background:var(--infobg);color:var(--info)}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.route{display:flex;align-items:center;gap:0;margin:16px 0 6px}
+.tile{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:var(--text2);width:96px;text-align:center}
+.tile .ic{width:34px;height:34px;border-radius:8px;border:1px solid var(--border);display:grid;place-items:center;background:var(--surface)}
+.tile.me .ic{border-color:var(--strong)}.tile.me{color:var(--text);font-weight:700}
+.tile svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.wire{flex:1;height:2px;background:var(--track);position:relative;overflow:hidden;margin-bottom:22px}
+.wire.live{background:var(--oks)}.wire.live:after{content:"";position:absolute;top:0;left:-30%;width:30%;height:2px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.9),transparent);animation:run 1.4s linear infinite}
+.wire.bad{background:var(--err)}@keyframes run{to{left:100%}}
+.btn{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:6px;border:1px solid var(--border);background:var(--control);font-weight:600;font-size:13px}
+.btn:hover{border-color:var(--strong)}.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}.btn.primary:hover{background:var(--brandh)}
+.btn.danger{color:var(--err)}.btn[disabled]{opacity:.5;pointer-events:none}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.switch{position:relative;width:36px;height:20px;flex:none;cursor:pointer}
+.switch input{display:none}.switch span{position:absolute;inset:0;border-radius:10px;background:var(--track);transition:.15s}
+.switch span:after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.15s}
+.switch input:checked+span{background:var(--brand)}.switch input:checked+span:after{left:18px}
+input[type=text],input[type=password],input[type=number],select{width:100%;padding:7px 10px;border-radius:6px;border:1px solid var(--border);background:var(--input);color:var(--text);font:inherit}
+input:focus,select:focus{outline:2px solid var(--brandsoft);border-color:var(--brand)}
+.field{display:flex;flex-direction:column;gap:5px;margin-top:10px}.field label{font-size:12px;color:var(--text2)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bars{display:flex;gap:3px;align-items:flex-end;height:18px}.bars i{width:5px;border-radius:1px;background:var(--track)}.bars i.on{background:var(--oks)}
+canvas{width:100%;height:120px;display:block}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--text2);margin-top:6px}.legend b{display:inline-block;width:10px;height:2px;margin-right:6px;vertical-align:middle}
+pre.log{background:var(--sunken);border:1px solid var(--border);border-radius:6px;padding:10px;height:280px;overflow:auto;font:11.5px/1.5 "IBM Plex Mono",ui-monospace,Consolas,monospace;margin:0;white-space:pre-wrap;word-break:break-all}
+.note{background:var(--infobg);color:var(--info);border-radius:6px;padding:10px 12px;margin-top:12px;font-size:12.5px}
+.note.warn{background:var(--warnbg);color:var(--warn)}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px 4px;border-top:1px solid var(--border)}th{font-size:11px;color:var(--text3);font-weight:600;border-top:0}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--surface);border:1px solid var(--strong);border-radius:10px;padding:10px 16px;box-shadow:0 8px 24px rgba(16,24,40,.12);display:none;max-width:90vw}
+#login{position:fixed;inset:0;display:none;place-items:center;background:var(--canvas)}
+#login .card{width:320px}
+.hide{display:none!important}
+@media (max-width:760px){.app{flex-direction:column}nav{width:auto;flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--border)}.logo,nav .grow,nav .foot{display:none}main{padding:16px}}
+</style>
+</head>
+<body>
+<div id="login"><form class="card" onsubmit="return signIn(event)">
+  <div class="logo" style="padding:0 0 14px"><div class="mark">R</div>RunHarvester Stick</div>
+  <div class="field"><label for="pw">Panel password</label><input id="pw" type="password" autocomplete="current-password" autofocus></div>
+  <div class="actions"><button class="btn primary" type="submit">Sign in</button></div>
+  <div id="loginErr" class="note warn hide"></div>
+</form></div>
+
+<div class="app hide" id="app">
+<nav>
+  <div class="logo"><div class="mark">R</div>RunHarvester Stick</div>
+  <button data-tab="home" class="on"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/></svg>Overview</button>
+  <button data-tab="node"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>Node</button>
+  <button data-tab="lte"><svg viewBox="0 0 24 24"><path d="M2 20h.01M7 20v-4M12 20v-8M17 20V8M22 4v16"/></svg>LTE</button>
+  <button data-tab="wifi"><svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>Wi‑Fi</button>
+  <button data-tab="device"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>Device</button>
+  <div class="grow"></div>
+  <button onclick="signOut()"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Sign out</button>
+  <div class="foot mono" id="ver"></div>
+</nav>
+
+<main>
+<!-- Overview -->
+<section data-page="home">
+  <h1 id="homeTitle">…</h1><p class="sub" id="homeSub"></p>
+  <div class="grid">
+    <div class="card wide">
+      <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Route</h2><span id="homeBadge"></span></div>
+      <div class="route">
+        <div class="tile"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7z"/></svg></div>RunHarvester</div>
+        <div class="wire" id="w1"></div>
+        <div class="tile me"><div class="ic"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M10 6h4"/></svg></div>This stick</div>
+        <div class="wire" id="w2"></div>
+        <div class="tile"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg></div>Websites</div>
+      </div>
+    </div>
+    <div class="card wide">
+      <div style="display:flex;justify-content:space-between"><h2>Mobile traffic</h2><span class="mono" id="rate" style="color:var(--text2);font-size:12px"></span></div>
+      <canvas id="chart"></canvas>
+      <div class="legend"><span><b style="background:var(--down)"></b>Download</span><span><b style="background:var(--up)"></b>Upload</span></div>
+    </div>
+    <div class="card"><h2>LTE</h2><div id="homeLte"></div></div>
+    <div class="card"><h2>Today through RunHarvester</h2><div id="homeNode"></div></div>
+  </div>
+</section>
+
+<!-- Node -->
+<section data-page="node" class="hide">
+  <h1>RunHarvester node</h1><p class="sub">The stick carries RunHarvester jobs over its own mobile connection.</p>
+  <div class="grid">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Node</h2>
+        <label class="switch"><input type="checkbox" id="nodeOn" onchange="post('/api/node',{enabled:this.checked})"><span></span></label></div>
+      <div id="nodeFacts" style="margin-top:10px"></div>
+      <div class="actions"><button class="btn" onclick="post('/api/node/restart',{}).then(()=>toast('Restarting'))">Restart</button>
+        <button class="btn" id="btnLogin" onclick="startLogin()">Sign in</button>
+        <button class="btn danger" id="btnLogout" onclick="if(confirm('Sign this stick out of RunHarvester?'))post('/api/node/logout',{}).then(()=>toast('Signed out'))">Sign out</button></div>
+      <div id="loginBox" class="hide">
+        <div class="note">Open this link on any device, sign in and approve, then paste the code:<br><a id="loginUrl" target="_blank" rel="noopener" style="color:inherit;word-break:break-all"></a></div>
+        <div class="field"><label for="code">Code from the page</label><input id="code" type="text" autocomplete="off"></div>
+        <div class="actions"><button class="btn primary" onclick="sendCode()">Finish sign-in</button><button class="btn" onclick="post('/api/node/login/cancel',{});hideLogin()">Cancel</button></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Limits</h2>
+      <div class="two">
+        <div class="field"><label>Max speed, Mbit/s each way</label><input id="lMax" type="text" placeholder="off"></div>
+        <div class="field"><label>Upload, Mbit/s</label><input id="lUp" type="text" placeholder="20"></div>
+        <div class="field"><label>Daily cap, GB</label><input id="lDay" type="text" placeholder="off"></div>
+        <div class="field"><label>Monthly cap, GB</label><input id="lMonth" type="text" placeholder="off"></div>
+      </div>
+      <div class="field"><label>Schedule (empty: any time)</label><input id="lSched" type="text" placeholder="mon-fri 09:00-18:00; sat,sun 10:00-22:00"></div>
+      <div class="row" style="margin-top:8px"><span class="k">Carry QUIC (UDP 443)</span><label class="switch"><input type="checkbox" id="lUdp"><span></span></label></div>
+      <div class="actions"><button class="btn primary" onclick="saveLimits()">Save limits</button></div>
+    </div>
+    <div class="card wide"><div style="display:flex;justify-content:space-between"><h2>Log</h2><button class="btn" onclick="loadLog()">Refresh</button></div><pre class="log" id="log"></pre></div>
+  </div>
+</section>
+
+<!-- LTE -->
+<section data-page="lte" class="hide">
+  <h1>LTE</h1><p class="sub">Mobile network, SIM card and access points.</p>
+  <div class="grid">
+    <div class="card"><h2>Network</h2><div id="lteNet"></div>
+      <div class="row"><span class="k">Mobile data</span><label class="switch"><input type="checkbox" id="dataOn" onchange="post('/api/data',{enabled:this.checked})"><span></span></label></div></div>
+    <div class="card"><h2>Signal</h2><div id="lteSig"></div></div>
+    <div class="card"><h2>SIM card</h2><div id="lteSim"></div></div>
+    <div class="card wide"><div style="display:flex;justify-content:space-between"><h2>Access points (APN)</h2><button class="btn" onclick="loadApn()">Refresh</button></div>
+      <table><thead><tr><th></th><th>Name</th><th>APN</th><th>User</th><th></th></tr></thead><tbody id="apnRows"></tbody></table>
+      <div class="two" style="margin-top:8px">
+        <div class="field"><label>Name</label><input id="aName" type="text"></div>
+        <div class="field"><label>APN</label><input id="aApn" type="text" placeholder="internet"></div>
+        <div class="field"><label>User (optional)</label><input id="aUser" type="text"></div>
+        <div class="field"><label>Password (optional)</label><input id="aPass" type="password"></div>
+      </div>
+      <div class="actions"><button class="btn primary" onclick="addApn()">Add APN</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- Wi-Fi -->
+<section data-page="wifi" class="hide">
+  <h1>Wi‑Fi hotspot</h1><p class="sub">The stick can share its connection over Wi‑Fi. The node does not need it.</p>
+  <div class="grid">
+    <div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Hotspot</h2>
+      <label class="switch"><input type="checkbox" id="wifiOn" onchange="post('/api/wifi',{enabled:this.checked}).then(()=>toast(this.checked?'Hotspot on':'Hotspot off'))"><span></span></label></div>
+      <div id="wifiFacts" style="margin-top:10px"></div></div>
+    <div class="card"><h2>Network name and password</h2>
+      <div class="field"><label>SSID</label><input id="wSsid" type="text" maxlength="32"></div>
+      <div class="field"><label>Password (WPA2, 8–63 characters)</label><input id="wPass" type="password" maxlength="63"></div>
+      <div class="actions"><button class="btn primary" onclick="saveWifi()">Save</button></div></div>
+  </div>
+</section>
+
+<!-- Device -->
+<section data-page="device" class="hide">
+  <h1>Device</h1><p class="sub">The stick, its access and this panel.</p>
+  <div class="grid">
+    <div class="card"><h2>About</h2><div id="devFacts"></div></div>
+    <div class="card"><h2>Access</h2>
+      <div class="row"><span class="k">ADB over USB</span><label class="switch"><input type="checkbox" id="adbOn" onchange="setAdb(this)"><span></span></label></div>
+      <div class="note warn">With ADB off this panel (http://192.168.100.1 over USB or Wi‑Fi) is the only way in. Keep its password.</div>
+      <h2 style="margin-top:18px">Panel password</h2>
+      <div class="field"><label>Current</label><input id="pOld" type="password" autocomplete="current-password"></div>
+      <div class="field"><label>New (6+ characters)</label><input id="pNew" type="password" autocomplete="new-password"></div>
+      <div class="actions"><button class="btn primary" onclick="changePw()">Change password</button></div></div>
+    <div class="card"><h2>Power</h2><p class="sub" style="margin:0">A reboot takes about a minute; the node starts by itself.</p>
+      <div class="actions"><button class="btn danger" onclick="if(confirm('Reboot the stick?'))post('/api/reboot',{}).then(()=>toast('Rebooting…'))">Reboot</button></div></div>
+  </div>
+</section>
+</main>
+</div>
+<div id="toast"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S={},hist=[],last=null,tab='home',filled=false;
+
+async function api(path,opts={}){
+  const r=await fetch(path,{credentials:'same-origin',...opts});
+  if(r.status===401&&path!=='/api/login'){showLogin();throw new Error('auth')}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+  return j;
+}
+function post(path,body){return api(path,{method:'POST',headers:{'Content-Type':'application/json','X-RH':'1'},body:JSON.stringify(body)}).catch(e=>{if(e.message!=='auth')toast(e.message,true);throw e})}
+function toast(t,bad){const el=$('toast');el.textContent=t;el.style.color=bad?'var(--err)':'';el.style.display='block';clearTimeout(el._t);el._t=setTimeout(()=>el.style.display='none',3500)}
+function showLogin(){$('app').classList.add('hide');$('login').style.display='grid';$('pw').focus()}
+async function signIn(e){e.preventDefault();try{await api('/api/login',{method:'POST',headers:{'Content-Type':'application/json','X-RH':'1'},body:JSON.stringify({password:$('pw').value})});$('pw').value='';$('login').style.display='none';$('app').classList.remove('hide');filled=false;refresh()}catch(err){$('loginErr').textContent=err.message;$('loginErr').classList.remove('hide')}return false}
+async function signOut(){await post('/api/logout',{});showLogin()}
+
+document.querySelectorAll('nav button[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('nav button[data-tab]').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('section').forEach(s=>s.classList.toggle('hide',s.dataset.page!==tab));if(tab==='node')loadLog();if(tab==='lte')loadApn();filled=false;render()});
+
+const rows=list=>list.filter(r=>r).map(([k,v])=>`<div class="row"><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`).join('');
+const fmtB=b=>{b=+b||0;const u=['B','KB','MB','GB','TB'];let i=0;while(b>=1024&&i<4){b/=1024;i++}return b.toFixed(i?1:0)+' '+u[i]};
+const fmtRate=b=>{const bits=b*8;return bits>=1e6?(bits/1e6).toFixed(1)+' Mbit/s':(bits/1e3).toFixed(0)+' kbit/s'};
+const fmtUp=s=>{s=+s||0;const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d}d ${h}h`:h?`${h}h ${m}m`:`${m}m`};
+const badge=(cls,t)=>`<span class="badge ${cls}"><span class="dot"></span>${esc(t)}</span>`;
+function bars(rsrp){const n=rsrp==null?0:rsrp>=-85?4:rsrp>=-95?3:rsrp>=-105?2:rsrp>=-115?1:0;return `<span class="bars">${[1,2,3,4].map(i=>`<i class="${i<=n?'on':''}" style="height:${4+i*3.5}px"></i>`).join('')}</span>`}
+function mobileIface(t){return Object.keys(t||{}).filter(k=>k.startsWith('rmnet')).reduce((a,k)=>({rx:a.rx+t[k].rx,tx:a.tx+t[k].tx}),{rx:0,tx:0})}
+
+function nodeState(n){
+  const st=n?.state, signed=n?.status?.['Signed in']==='yes';
+  if(!n?.enabled)return['b-off','Off'];
+  if(!signed)return['b-warn','Not signed in'];
+  const map={running:['b-ok','Sharing'],restarting:['b-warn','Reconnecting'],needs_attention:['b-err','Needs attention'],error:['b-err','Error'],signed_out:['b-warn','Not signed in'],stopped:['b-off','Stopped']};
+  return map[st]||['b-off',st||'…'];
+}
+
+function render(){
+  const l=S.lte||{},n=S.node||{},d=S.device||{},w=S.wifi||{},sim=S.sim_info||{};
+  $('ver').textContent='rh-stick '+(d.rh_stick||'')+' · '+(n.version||'').replace('rh-node ','node ');
+  const [cls,label]=nodeState(n);
+  const dataOk=l.data_state==='connected';
+  // Overview
+  $('homeTitle').textContent=label==='Sharing'?'Sharing this stick\'s connection':label==='Off'?'The node is off':label;
+  $('homeSub').textContent=dataOk?`${l.operator||'Mobile'} · ${l.network_type||''} · ${l.ip||''}`:'No mobile connection';
+  $('homeBadge').innerHTML=badge(cls,label);
+  $('w1').className='wire'+(label==='Sharing'?' live':cls==='b-err'?' bad':'');
+  $('w2').className='wire'+(label==='Sharing'&&dataOk?' live':!dataOk&&n.enabled?' bad':'');
+  $('homeLte').innerHTML=rows([['Operator',esc(l.operator||'—')+(l.roaming?' '+badge('b-warn','roaming'):'')],['Network',esc(l.network_type||'—')],['Signal',bars(l.rsrp)+(l.rsrp!=null?` <span class="mono">${l.rsrp} dBm</span>`:'')],['Data',dataOk?badge('b-ok','connected'):badge('b-err',l.data_state||'—')],['IP',`<span class="mono">${esc(l.ip||'—')}</span>`]]);
+  const st=n.status||{};
+  $('homeNode').innerHTML=rows([['Node',badge(cls,label)],['Today',esc(st['Today']||'—')],['Running for',n.uptime_s!=null?fmtUp(n.uptime_s):'—'],['Name',esc(st['Node name']||'—')]]);
+  // Node
+  $('nodeOn').checked=!!n.enabled;
+  $('nodeFacts').innerHTML=rows([['State',badge(cls,label)],['Signed in',esc(st['Signed in']||'—')],['Node id',`<span class="mono">${esc(st['Node id']||'—')}</span>`],['Today',esc(st['Today']||'—')],['Version',`<span class="mono">${esc(n.version||'—')}</span>`]]);
+  const signed=st['Signed in']==='yes';$('btnLogin').classList.toggle('hide',signed);$('btnLogout').classList.toggle('hide',!signed);
+  // LTE
+  $('dataOn').checked=!!l.data_enabled;
+  $('lteNet').innerHTML=rows([['Operator',esc(l.operator||'—')],['Code',`<span class="mono">${esc(l.operator_code||'—')}</span>`],['Network',esc(l.network_type||'—')],['Roaming',l.roaming?'yes':'no'],['Data',dataOk?badge('b-ok','connected'):badge('b-err',l.data_state||'—')],['Interface',`<span class="mono">${esc(l.interface||'—')}</span>`],['IP',`<span class="mono">${esc(l.ip||'—')}</span>`],['DNS',`<span class="mono">${esc((l.dns||[]).filter(x=>x).join(', ')||'—')}</span>`]]);
+  $('lteSig').innerHTML=rows([['Strength',bars(l.rsrp)],['RSRP',l.rsrp!=null?`<span class="mono">${l.rsrp} dBm</span>`:'—'],['RSRQ',l.rsrq!=null?`<span class="mono">${l.rsrq} dB</span>`:'—'],['SINR',l.rssnr!=null?`<span class="mono">${(l.rssnr/10).toFixed(1)} dB</span>`:'—'],['RSSI',l.rssi!=null?`<span class="mono">${l.rssi} dBm</span>`:'—']]);
+  $('lteSim').innerHTML=rows([['State',l.sim==='READY'?badge('b-ok','ready'):badge('b-err',(l.sim||'—').toLowerCase())],['Issuer',esc(l.sim_operator||'—')],['Phone number',`<span class="mono">${esc(sim.msisdn||'—')}</span>`],['IMSI',`<span class="mono">${esc(sim.imsi||'—')}</span>`],['ICCID',`<span class="mono">${esc(sim.iccid||'—')}</span>`],['IMEI',`<span class="mono">${esc(sim.imei||'—')}</span>`]]);
+  // Wi-Fi
+  $('wifiOn').checked=!!w.enabled;
+  $('wifiFacts').innerHTML=rows([['State',w.running?badge('b-ok','on'):badge('b-off','off')],['SSID',esc(w.ssid||'—')],['DHCP leases (USB + Wi‑Fi)',esc(w.clients??'—')],['Address','<span class="mono">192.168.100.1</span>']]);
+  if(!filled&&tab==='wifi'){$('wSsid').value=w.ssid||'';filled=true}
+  // Device
+  $('adbOn').checked=!!S.adb;
+  const mob=mobileIface(S.traffic);
+  $('devFacts').innerHTML=rows([['Model',esc(d.model)],['Serial',`<span class="mono">${esc(d.serial)}</span>`],['Firmware',esc(d.firmware)+' · Android '+esc(d.android)],['Uptime',fmtUp(d.uptime_s)],['Memory',`${fmtB((d.mem_total_kb-d.mem_free_kb)*1024)} of ${fmtB(d.mem_total_kb*1024)}`],['Load',esc(d.load)],['Temperature',d.temp_c!=null?(d.temp_c>1000?d.temp_c/1000:d.temp_c)+' °C':'—'],['Mobile since boot',`↓ ${fmtB(mob.rx)} · ↑ ${fmtB(mob.tx)}`]]);
+  if(!filled&&tab==='node'){const lim=st;filled=true;$('lUdp').checked=(st['UDP (QUIC)']||'on').startsWith('on')}
+}
+
+function chart(){
+  const c=$('chart'),dpr=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*dpr;c.height=h*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);
+  const max=Math.max(1,...hist.map(p=>Math.max(p.rx,p.tx)));const cs=getComputedStyle(document.documentElement);
+  g.strokeStyle=cs.getPropertyValue('--border');g.lineWidth=1;for(let i=1;i<4;i++){g.beginPath();g.moveTo(0,h*i/4);g.lineTo(w,h*i/4);g.stroke()}
+  for(const [key,col] of [['rx','--down'],['tx','--up']]){g.strokeStyle=cs.getPropertyValue(col);g.lineWidth=1.6;g.beginPath();hist.forEach((p,i)=>{const x=w*i/Math.max(1,59),y=h-4-(h-8)*p[key]/max;i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()}
+  const p=hist[hist.length-1];$('rate').textContent=p?`↓ ${fmtRate(p.rx)}  ↑ ${fmtRate(p.tx)}`:'';
+}
+
+async function refresh(){
+  try{S=await api('/api/status')}catch(e){return}
+  const m=mobileIface(S.traffic),now=Date.now();
+  if(last){const dt=(now-last.t)/1000;hist.push({rx:Math.max(0,(m.rx-last.rx)/dt),tx:Math.max(0,(m.tx-last.tx)/dt)});if(hist.length>60)hist.shift()}
+  last={t:now,...m};render();if(tab==='home')chart();
+}
+
+async function loadLog(){try{const j=await api('/api/node/log');const el=$('log');el.textContent=j.lines.join('\n')||'No output yet.';el.scrollTop=el.scrollHeight}catch(e){}}
+async function startLogin(){await post('/api/node/login/start',{});$('loginBox').classList.remove('hide');pollLogin()}
+function hideLogin(){$('loginBox').classList.add('hide');$('code').value=''}
+async function pollLogin(){
+  const j=await api('/api/node/login').catch(()=>({}));
+  if(j.url){$('loginUrl').href=j.url;$('loginUrl').textContent=j.url}
+  if(j.exit!=null){hideLogin();toast(j.exit===0?'Signed in. The node starts now.':'Sign-in failed: '+(j.output||'').trim().split('\n').pop(),j.exit!==0);return}
+  if(j.open)setTimeout(pollLogin,1500);
+}
+async function sendCode(){await post('/api/node/login/code',{code:$('code').value});toast('Checking the code…')}
+async function saveLimits(){
+  const b={},v=(id)=>$(id).value.trim();
+  if(v('lMax'))b.max_mbit=v('lMax');if(v('lUp'))b.upload_mbit=v('lUp');if(v('lDay'))b.daily_gb=v('lDay');if(v('lMonth'))b.monthly_gb=v('lMonth');
+  b.schedule=v('lSched');b.allow_udp=$('lUdp').checked;
+  const j=await post('/api/node/limits',b);toast('Limits saved; the node restarts');loadLog();
+}
+async function loadApn(){
+  try{const j=await api('/api/apn');$('apnRows').innerHTML=(j.list||[]).map(r=>`<tr><td><input type="radio" name="apn" ${r._id===j.preferred?'checked':''} onchange="post('/api/apn',{action:'select',id:'${esc(r._id)}'}).then(()=>toast('APN selected'))"></td><td>${esc(r.name)}</td><td class="mono">${esc(r.apn)}</td><td>${esc(r.user==='NULL'?'':r.user)}</td><td style="text-align:right"><button class="btn danger" onclick="if(confirm('Delete this APN?'))post('/api/apn',{action:'delete',id:'${esc(r._id)}'}).then(loadApn)">Delete</button></td></tr>`).join('')||`<tr><td colspan="5" style="color:var(--text3)">${j.numeric?'No APNs for this SIM yet':'Insert a SIM card'}</td></tr>`}catch(e){}
+}
+async function addApn(){await post('/api/apn',{action:'add',name:$('aName').value,apn:$('aApn').value,user:$('aUser').value,password:$('aPass').value});toast('APN added');['aName','aApn','aUser','aPass'].forEach(i=>$(i).value='');loadApn()}
+async function saveWifi(){await post('/api/wifi',{ssid:$('wSsid').value,password:$('wPass').value});$('wPass').value='';toast('Hotspot settings saved')}
+async function setAdb(el){
+  if(!el.checked&&!confirm('Turn ADB off? USB reconnects, and this panel stays the only way in.')){el.checked=true;return}
+  await post('/api/adb',{enabled:el.checked});toast(el.checked?'ADB on':'ADB off');
+}
+async function changePw(){await post('/api/password',{old:$('pOld').value,new:$('pNew').value});$('pOld').value=$('pNew').value='';toast('Password changed')}
+
+api('/api/status').then(j=>{S=j;$('login').style.display='none';$('app').classList.remove('hide');render()}).catch(()=>{});
+setInterval(refresh,3000);setInterval(()=>{if(tab==='node'&&!document.hidden)loadLog()},5000);addEventListener('resize',()=>tab==='home'&&chart());
+</script>
+</body>
+</html>

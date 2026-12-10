@@ -1,0 +1,159 @@
+# How it works
+
+## The stick
+
+The UZ801 family is a USB stick with a Qualcomm MSM8916 (four Cortex-A53 cores, of which the stock kernel runs two in
+32-bit mode), 512 MB of RAM, 4 GB of eMMC, an LTE modem inside the SoC, a WCN3620 Wi‑Fi chip and three LEDs. It ships
+with Android 4.4.4 and kernel 3.10, configured as a "MiFi": USB shows up as an RNDIS network card
+(`192.168.100.1/24` on the stick's `br0` bridge, DHCP from `dnsmasq`), the Wi‑Fi runs as a hotspot on the same bridge,
+and a vendor app, `com.mifiservice.hello` ("MifiService"), serves a web page and keeps everything running.
+
+## Boot sequence
+
+1. Android's init runs the stock `/system/bin/initmifiservice.sh` as root once `sys.boot_completed=1`. It sets the USB
+   mode, builds `br0` and returns. The installer appends one line to it:
+   `/system/bin/sh /system/etc/rh-stick.sh &`.
+2. `rh-stick.sh` keeps `/system/xbin/rh-stick` running: it restarts it 5 s after any exit and keeps the previous
+   log as `rh-stick.log.old`.
+3. `rh-stick` loads `/data/rh-stick/config.json`, adds the firewall rule, writes the DNS servers, applies the hotspot
+   switch, starts the `rh-node` supervisor and serves the panel on port 80.
+
+## What rh-stick does
+
+### rh-node supervisor
+
+`rh-node run` is started with `RH_NODE_DATA_DIR=/data/rh-stick/node` and `RH_NODE_SECRET_STORE=file`, so the refresh
+token and the device key live in `/data/rh-stick/node/secrets.json` (mode 0600, readable by root only). The binary
+lives in `/data/rh-stick/bin` rather than `/system` so that its self-update can replace it.
+
+- Not signed in: the supervisor waits and the panel offers **Sign in**.
+- Exit code 3 (signed out on the website, access revoked, node started elsewhere): it waits for the owner instead of
+  retrying, as `rh-node` asks.
+- Any other exit: restart after 5 s, doubling up to 5 min; the delay resets after 5 min of running.
+- The last 300 lines of `rh-node` output are kept in memory for the panel's log view.
+
+Sign-in runs `rh-node login --manual`: the panel shows the authorization link, the owner approves it on any device and
+pastes the code, which goes to the process's standard input.
+
+The installer sets `pause-on-battery false`: the stick's power driver reports a discharging battery that does not
+exist, and the node would otherwise pause forever. It also names the node `LTE stick <serial>`.
+
+### Hotspot
+
+The hotspot is an Android soft AP; switching it needs `IWifiManager.setWifiApEnabled`, which the shell cannot call.
+`helper/RhHelper.java` is compiled to a 2 KB dex and run as root with
+`CLASSPATH=/system/framework/rh-helper.jar app_process /system/bin RhHelper <action>`. It reaches the hidden
+interfaces of Android 4.4 by reflection:
+
+| Action | Call |
+| --- | --- |
+| `state`, `on`, `off` | `IWifiManager.getWifiApEnabledState`, `setWifiApEnabled(null, on)` (keeps the saved SSID and password) |
+| `ssid`, `config SSID PASS` | `getWifiApConfiguration`, `setWifiApEnabled(config, true)` or `setWifiApConfiguration` (WPA2-PSK) |
+| `subinfo` | `IPhoneSubInfo.getDeviceId`, `getSubscriberId`, `getIccSerialNumber`, `getLine1Number` |
+
+Every 30 s `rh-stick` compares the hotspot with the saved switch and corrects it.
+
+### Mobile data, LTE and APNs
+
+- Status comes from `dumpsys telephony.registry` (data connection state, signal: RSRP, RSRQ, RS-SNR), the `gsm.*`
+  properties (SIM state, operator, network type, roaming) and `ip -4 addr` (the `rmnet` address).
+- Data on/off is `svc data enable|disable`.
+- **Watchdog:** with data on and the SIM ready, a connection that stays down for 3 minutes is reset by turning data off
+  and on again.
+- APNs are rows of `content://telephony/carriers` for the SIM's MCC/MNC, read and written with the `content` tool;
+  the preferred one is `content://telephony/carriers/preferapn`.
+
+### LEDs
+
+`/sys/class/leds/{green,wifi,red}`: green while mobile data is connected, blue (`wifi`) while the hotspot is switched
+on, red when there is no SIM or no operator.
+
+### DNS
+
+`rh-node` is a static musl binary and reads `/etc/resolv.conf`, which Android does not have (its resolver is in
+`netd`). The installer links `/system/etc/resolv.conf` to `/data/rh-stick/resolv.conf`, and `rh-stick` writes the
+servers from `net.dns1`/`net.dns2` there, with `1.1.1.1` and `8.8.8.8` as fallbacks.
+
+## Why the stock MifiService is disabled
+
+The installer runs `pm disable com.mifiservice.hello`. Uninstall enables it again. The service:
+
+- turns the hotspot back on every 30 seconds, so the hotspot cannot be switched off while it runs;
+- serves a JSON API on port 80 (`POST /ajax`, `{"funcNo": 1002}` and so on) **without authentication**, which returns
+  the Wi‑Fi password and changes APNs, Wi‑Fi and the USB mode for anyone on the local network;
+- checks a vendor server for over-the-air updates.
+
+`rh-stick` takes over the jobs that matter: the hotspot, the data watchdog and the LEDs.
+
+## Security model
+
+- **Panel:** a password from `config.json` (generated by the installer, 10 characters, changeable in the panel). A
+  wrong password costs one second. Sessions are random 192-bit tokens in an `HttpOnly`, `SameSite=Strict` cookie that
+  live 12 hours and are lost on restart. Every `POST` needs the `X-RH: 1` header, which a cross-site page cannot send,
+  so a page open in the same browser cannot drive the panel. The panel is plain HTTP: it is meant for the USB link
+  and the stick's own WPA2 hotspot.
+- **Network:** `iptables -I INPUT -i rmnet+ -m state --state NEW -j DROP` drops every new connection from the mobile
+  side, whatever the carrier assigns. `rh-node` only dials out.
+- **Commands:** nothing from the panel goes through a shell. Programs are started with argument lists; limits accept
+  known flags and plain values only; SSIDs, passwords and APN fields are checked before they reach `app_process` or
+  `content`.
+- **ADB:** root ADB is how the stick is installed and repaired. The panel can switch it off
+  (`persist.sys.usb.config=rndis`); then the panel is the only way in, so keep its password. With ADB off and the
+  password lost, the stick needs EDL recovery.
+- **Secrets:** the node's refresh token and device key are in `/data/rh-stick/node/secrets.json` (0600). The panel
+  password is in `/data/rh-stick/config.json` (0600). Both are readable by root, which means by anyone with ADB on
+  the stick.
+
+## Panel API
+
+JSON over HTTP on port 80. `POST /api/login {"password"}` sets the session cookie; everything else needs it, and every
+`POST` needs the `X-RH: 1` header.
+
+| Method and path | Body | What |
+| --- | --- | --- |
+| `GET /api/status` | | LTE, Wi‑Fi, SIM, traffic per interface, device, ADB, node (refreshed every 3 s) |
+| `POST /api/logout` | | ends the session |
+| `POST /api/node` | `{"enabled"}` | node on or off (saved) |
+| `POST /api/node/restart` | | restarts `rh-node` |
+| `POST /api/node/login/start`, `GET /api/node/login` | | starts sign-in; returns the link, output and exit code |
+| `POST /api/node/login/code`, `/cancel` | `{"code"}` | finishes or cancels sign-in |
+| `POST /api/node/logout` | | signs the node out |
+| `POST /api/node/limits` | `max_mbit`, `upload_mbit`, `daily_gb`, `monthly_gb`, `schedule`, `allow_udp`, ... | `rh-node limits set`, then restart |
+| `GET /api/node/log` | | the last 300 lines of `rh-node` output |
+| `POST /api/wifi` | `{"enabled"}` and/or `{"ssid", "password"}` | hotspot switch (saved) and settings |
+| `POST /api/data` | `{"enabled"}` | mobile data |
+| `GET /api/apn`, `POST /api/apn` | `{"action": "add" \| "select" \| "delete", ...}` | APNs of the current SIM |
+| `POST /api/adb` | `{"enabled"}` | ADB over USB |
+| `POST /api/password` | `{"old", "new"}` | panel password |
+| `POST /api/reboot` | | reboot |
+
+## Files on the stick
+
+| Path | What |
+| --- | --- |
+| `/system/xbin/rh-stick` | panel and supervisor |
+| `/system/framework/rh-helper.jar` | framework helper |
+| `/system/etc/rh-stick.sh` | restart loop |
+| `/system/etc/resolv.conf` | link to `/data/rh-stick/resolv.conf` |
+| `/system/bin/initmifiservice.sh.orig` | the stock boot script, restored by uninstall |
+| `/data/rh-stick/config.json` | panel password, node and hotspot switches |
+| `/data/rh-stick/bin/rh-node` | the node |
+| `/data/rh-stick/node/` | `rh-node` data: `secrets.json`, `settings.json`, counters |
+| `/data/rh-stick/rh-stick.log` | `rh-stick` log; the previous run in `.old` |
+
+## Why stock Android and not OpenStick or postmarketOS
+
+[OpenStick](https://github.com/OpenStick/OpenStick) and postmarketOS run a mainline Linux kernel on these sticks, which
+would be a nicer base. On the tested UZ801 v3.0 the LTE modem does not work with them, and the reason is the boot
+chain, not the modem firmware (it is byte-identical on every stick we checked):
+
+| sbl1 | rpm | tz | Result |
+| --- | --- | --- | --- |
+| DragonBoard 410c | DragonBoard | DragonBoard | Linux runs and the modem starts, but it only reaches "limited service": it sees cells and never registers |
+| stock | DragonBoard | DragonBoard | the modem's own watchdog fires during start-up (`dog.c: Watchdog detects stalled initialization`) |
+| stock | stock | DragonBoard | the whole board resets as soon as the modem starts |
+| stock | stock | stock | a mainline kernel does not boot |
+
+Mainline needs the DragonBoard TrustZone, and the modem needs the board's own `sbl1` and `rpm`, which do not work with
+it. The stock Android on the same stick registers on LTE at once. Hence this project: keep the factory firmware and
+add the node to it.

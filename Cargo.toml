@@ -1,0 +1,21 @@
+[package]
+name = "rh-stick"
+description = "RunHarvester Node for LTE sticks: control panel and rh-node supervisor for UZ801-class sticks on stock Android."
+version = "0.1.0"
+edition = "2024"
+authors = ["Isentró Kft."]
+license = "GPL-3.0-or-later"
+repository = "https://github.com/RunHarvester/node-stick"
+publish = false
+
+[dependencies]
+serde_json = "1"
+tiny_http = "0.12"
+
+# The stick has 512 MB of RAM and a slow eMMC: a small binary matters more than the last percent of speed here,
+# since rh-node, not rh-stick, carries the traffic.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true

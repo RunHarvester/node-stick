@@ -1,0 +1,13 @@
+RunHarvester Node for LTE sticks
+Copyright (C) 2026 Isentró Kft.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See LICENSE.
+
+"RunHarvester" and the RunHarvester logo are trademarks of Isentró Kft. and
+are not licensed under the GPL. See TRADEMARKS.md.
+
+Rust dependencies are used under their own licenses, as recorded in Cargo.lock. The stick's stock Android firmware
+is not part of this project and is not distributed with it.
