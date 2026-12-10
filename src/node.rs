@@ -23,6 +23,8 @@ fn command() -> Command {
         .env("RH_NODE_DATA_DIR", DATA_DIR)
         .env("RH_NODE_SECRET_STORE", "file")
         .env("HOME", "/data/rh-stick")
+        // The log goes to the panel, not a terminal: no ANSI colour codes.
+        .env("NO_COLOR", "1")
         .env("RUST_LOG", "info");
     command
 }
