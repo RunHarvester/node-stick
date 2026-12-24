@@ -8,7 +8,8 @@ mod sys;
 use std::{
     collections::HashMap,
     fs,
-    io::Read,
+    io::{Read, Write},
+    net::IpAddr,
     sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
@@ -26,6 +27,8 @@ const DATA_STUCK: Duration = Duration::from_secs(180);
 
 struct App {
     config: Mutex<Map<String, Value>>,
+    /// Held while a password is checked: one guess at a time, however many connections guess.
+    login: Mutex<()>,
     sessions: Mutex<HashMap<String, Instant>>,
     status: Mutex<Value>,
     node: node::Node,
@@ -50,7 +53,12 @@ impl App {
 
 fn write_private(path: &str, text: &str) {
     let tmp = format!("{path}.tmp");
-    if fs::write(&tmp, text).is_ok() {
+    // Synced before the rename: a stick is unplugged at any time, and an empty config would mean a new password.
+    let written = fs::File::create(&tmp).and_then(|mut file| {
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    });
+    if written.is_ok() {
         sys::run("/system/bin/chmod", &["600", &tmp]);
         let _ = fs::rename(&tmp, path);
     }
@@ -77,6 +85,7 @@ fn main() {
     let node_enabled = config.get("node_enabled").and_then(Value::as_bool).unwrap_or(true);
     let app = Arc::new(App {
         config: Mutex::new(config),
+        login: Mutex::default(),
         sessions: Mutex::new(HashMap::new()),
         status: Mutex::new(json!({})),
         node: node::Node::start(node_enabled),
@@ -104,19 +113,24 @@ fn main() {
     let background = app.clone();
     thread::spawn(move || housekeeping(&background));
 
-    let server = Arc::new(Server::http("0.0.0.0:80").expect("port 80"));
-    let workers: Vec<_> = (0..4)
-        .map(|_| {
-            let (server, app) = (server.clone(), app.clone());
-            thread::spawn(move || {
-                while let Ok(request) = server.recv() {
-                    handle(&app, request);
-                }
-            })
-        })
-        .collect();
-    for worker in workers {
-        let _ = worker.join();
+    // The panel may be the only way in (ADB off), so losing the listener must not be the end of it.
+    loop {
+        match Server::http("0.0.0.0:80") {
+            Ok(server) => serve(&server, &app),
+            Err(error) => eprintln!("rh-stick: cannot listen on port 80: {error}"),
+        }
+        eprintln!("rh-stick: opening port 80 again in 5 s");
+        thread::sleep(Duration::from_secs(5));
+    }
+}
+
+/// Answers requests until the listener fails (tiny_http stops accepting after any `accept` error). Each request has its
+/// own thread: a client that never sends its body or never reads the answer holds only that one.
+fn serve(server: &Server, app: &Arc<App>) {
+    for request in server.incoming_requests() {
+        let app = app.clone();
+        // Without memory for a thread the request is dropped; `thread::spawn` would panic.
+        let _ = thread::Builder::new().spawn(move || handle(&app, request));
     }
 }
 
@@ -203,7 +217,16 @@ fn session_of(request: &Request) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The panel is for the USB link and the hotspot. A connection from a public address is the node itself, asked by a
+/// proxy job to open the stick's own public IP: that goes over loopback, past the firewall rule for the mobile side.
+fn is_local(ip: IpAddr) -> bool {
+    matches!(ip, IpAddr::V4(ip) if ip.is_private() || ip.is_loopback() || ip.is_link_local())
+}
+
 fn handle(app: &App, mut request: Request) {
+    if !request.remote_addr().is_some_and(|peer| is_local(peer.ip())) {
+        return respond(request, 403, json!({ "error": "local network only" }), None);
+    }
     let method = request.method().clone();
     let path = request.url().split('?').next().unwrap_or("/").to_string();
 
@@ -231,22 +254,31 @@ fn handle(app: &App, mut request: Request) {
     let text = |key: &str| input.get(key).and_then(Value::as_str).unwrap_or("").to_string();
 
     if path == "/api/login" && method == Method::Post {
-        let password = app
-            .config
-            .lock()
-            .unwrap()
-            .get("password")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        if password.is_empty() || !same(&text("password"), &password) {
-            thread::sleep(Duration::from_secs(1));
+        let accepted = {
+            let _turn = app.login.lock().unwrap();
+            let password = app
+                .config
+                .lock()
+                .unwrap()
+                .get("password")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let accepted = !password.is_empty() && same(&text("password"), &password);
+            if !accepted {
+                thread::sleep(Duration::from_secs(1));
+            }
+            accepted
+        };
+        if !accepted {
             return respond(request, 401, json!({ "error": "Wrong password" }), None);
         }
         let token = random_hex(24);
-        let mut sessions = app.sessions.lock().unwrap();
-        sessions.retain(|_, at| at.elapsed() < SESSION_TTL);
-        sessions.insert(token.clone(), Instant::now());
+        {
+            let mut sessions = app.sessions.lock().unwrap();
+            sessions.retain(|_, at| at.elapsed() < SESSION_TTL);
+            sessions.insert(token.clone(), Instant::now());
+        }
         let cookie = format!(
             "rhs={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}",
             SESSION_TTL.as_secs()
@@ -338,6 +370,12 @@ fn handle(app: &App, mut request: Request) {
                 Err("Use at least 6 characters".into())
             } else {
                 app.save("password", json!(new));
+                // Whoever signed in with the old password is out; this browser stays in.
+                let current = session_of(&request);
+                app.sessions
+                    .lock()
+                    .unwrap()
+                    .retain(|token, _| Some(token) == current.as_ref());
                 Ok(json!({ "ok": true }))
             }
         }
@@ -350,5 +388,72 @@ fn handle(app: &App, mut request: Request) {
     match result {
         Ok(value) => respond(request, 200, value, None),
         Err(error) => respond(request, 400, json!({ "error": error }), None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{SocketAddr, TcpStream};
+
+    use super::*;
+
+    fn app() -> Arc<App> {
+        Arc::new(App {
+            config: Mutex::new(Map::from_iter([("password".to_string(), json!("secret"))])),
+            login: Mutex::default(),
+            sessions: Mutex::default(),
+            status: Mutex::default(),
+            node: node::Node::start(false),
+        })
+    }
+
+    fn started() -> (Arc<Server>, SocketAddr, thread::JoinHandle<()>) {
+        let server = Arc::new(Server::http("127.0.0.1:0").unwrap());
+        let address = server.server_addr().to_ip().unwrap();
+        let served = server.clone();
+        let worker = thread::spawn(move || serve(&served, &app()));
+        (server, address, worker)
+    }
+
+    #[test]
+    fn stalled_requests_do_not_block_the_panel() {
+        let (_server, address, _worker) = started();
+        let stalled: Vec<_> = (0..8)
+            .map(|_| {
+                let mut stream = TcpStream::connect(address).unwrap();
+                stream
+                    .write_all(b"POST /api/login HTTP/1.1\r\nHost: x\r\nX-RH: 1\r\nContent-Length: 5000\r\n\r\n")
+                    .unwrap();
+                stream
+            })
+            .collect();
+        thread::sleep(Duration::from_millis(300));
+
+        let mut stream = TcpStream::connect(address).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        stream.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        let mut start = [0u8; 12];
+        stream.read_exact(&mut start).expect("the panel answers");
+        assert_eq!(&start, b"HTTP/1.1 200");
+        drop(stalled);
+    }
+
+    #[test]
+    fn only_local_peers_may_open_the_panel() {
+        for ip in ["192.168.100.7", "10.0.0.2", "127.0.0.1", "169.254.1.1"] {
+            assert!(is_local(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["203.0.113.9", "100.64.0.1", "2001:db8::1"] {
+            assert!(!is_local(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    #[test]
+    fn serving_ends_with_the_listener_so_it_can_be_opened_again() {
+        let (server, _, worker) = started();
+        // tiny_http reports a failed `accept` once and then never delivers another request.
+        server.unblock();
+        thread::sleep(Duration::from_secs(1));
+        assert!(worker.is_finished());
     }
 }

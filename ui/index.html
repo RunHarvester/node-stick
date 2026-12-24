@@ -202,7 +202,7 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px 4px;
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let S={},hist=[],last=null,tab='home',filled=false;
+let S={},hist=[],last=null,tab='home',filled=false,sched0='',udp0=false;
 
 async function api(path,opts={}){
   const r=await fetch(path,{credentials:'same-origin',...opts});
@@ -266,7 +266,7 @@ function render(){
   $('adbOn').checked=!!S.adb;
   const mob=mobileIface(S.traffic);
   $('devFacts').innerHTML=rows([['Model',esc(d.model)],['Serial',`<span class="mono">${esc(d.serial)}</span>`],['Firmware',esc(d.firmware)+' · Android '+esc(d.android)],['Uptime',fmtUp(d.uptime_s)],['Memory',`${fmtB((d.mem_total_kb-d.mem_free_kb)*1024)} of ${fmtB(d.mem_total_kb*1024)}`],['Load',esc(d.load)],['Temperature',d.temp_c!=null?(d.temp_c>1000?d.temp_c/1000:d.temp_c)+' °C':'—'],['Mobile since boot',`↓ ${fmtB(mob.rx)} · ↑ ${fmtB(mob.tx)}`]]);
-  if(!filled&&tab==='node'){const lim=st;filled=true;$('lUdp').checked=(st['UDP (QUIC)']||'on').startsWith('on')}
+  if(!filled&&tab==='node'&&st['Schedule']){filled=true;sched0=st['Schedule']==='any time'?'':st['Schedule'];udp0=st['UDP (QUIC)']==='on';$('lSched').value=sched0;$('lUdp').checked=udp0}
 }
 
 function chart(){
@@ -297,11 +297,12 @@ async function sendCode(){await post('/api/node/login/code',{code:$('code').valu
 async function saveLimits(){
   const b={},v=(id)=>$(id).value.trim();
   if(v('lMax'))b.max_mbit=v('lMax');if(v('lUp'))b.upload_mbit=v('lUp');if(v('lDay'))b.daily_gb=v('lDay');if(v('lMonth'))b.monthly_gb=v('lMonth');
-  b.schedule=v('lSched');b.allow_udp=$('lUdp').checked;
-  const j=await post('/api/node/limits',b);toast('Limits saved; the node restarts');loadLog();
+  // Only what the owner changed: an unread or stale schedule sent back would clear or revert the saved one.
+  if(v('lSched')!==sched0)b.schedule=v('lSched');if($('lUdp').checked!==udp0)b.allow_udp=$('lUdp').checked;
+  const j=await post('/api/node/limits',b);sched0=v('lSched');udp0=$('lUdp').checked;toast('Limits saved; the node restarts');loadLog();
 }
 async function loadApn(){
-  try{const j=await api('/api/apn');$('apnRows').innerHTML=(j.list||[]).map(r=>`<tr><td><input type="radio" name="apn" ${r._id===j.preferred?'checked':''} onchange="post('/api/apn',{action:'select',id:'${esc(r._id)}'}).then(()=>toast('APN selected'))"></td><td>${esc(r.name)}</td><td class="mono">${esc(r.apn)}</td><td>${esc(r.user==='NULL'?'':r.user)}</td><td style="text-align:right"><button class="btn danger" onclick="if(confirm('Delete this APN?'))post('/api/apn',{action:'delete',id:'${esc(r._id)}'}).then(loadApn)">Delete</button></td></tr>`).join('')||`<tr><td colspan="5" style="color:var(--text3)">${j.numeric?'No APNs for this SIM yet':'Insert a SIM card'}</td></tr>`}catch(e){}
+  try{const j=await api('/api/apn');$('apnRows').innerHTML=(j.list||[]).map(r=>`<tr><td><input type="radio" name="apn" ${r._id===j.preferred?'checked':''} onchange="post('/api/apn',{action:'select',id:'${+r._id}'}).then(()=>toast('APN selected'))"></td><td>${esc(r.name)}</td><td class="mono">${esc(r.apn)}</td><td>${esc(r.user==='NULL'?'':r.user)}</td><td style="text-align:right"><button class="btn danger" onclick="if(confirm('Delete this APN?'))post('/api/apn',{action:'delete',id:'${+r._id}'}).then(loadApn)">Delete</button></td></tr>`).join('')||`<tr><td colspan="5" style="color:var(--text3)">${j.numeric?'No APNs for this SIM yet':'Insert a SIM card'}</td></tr>`}catch(e){}
 }
 async function addApn(){await post('/api/apn',{action:'add',name:$('aName').value,apn:$('aApn').value,user:$('aUser').value,password:$('aPass').value});toast('APN added');['aName','aApn','aUser','aPass'].forEach(i=>$(i).value='');loadApn()}
 async function saveWifi(){await post('/api/wifi',{ssid:$('wSsid').value,password:$('wPass').value});$('wPass').value='';toast('Hotspot settings saved')}

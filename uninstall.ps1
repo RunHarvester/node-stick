@@ -6,9 +6,10 @@ Removes the RunHarvester add-on and brings back the stock behaviour (MifiService
 param([switch]$KeepData, [string]$Serial = '')
 $ErrorActionPreference = 'Stop'
 $adbArgs = if ($Serial) { @('-s', $Serial) } else { @() }
-function Sh([string]$cmd) { (& adb @adbArgs shell $cmd 2>&1) -join "`n" }
+function Invoke-Adb { $out = & adb @adbArgs @args 2>&1; if ($LASTEXITCODE) { throw "adb $args failed: $out" }; $out }
+function Sh([string]$cmd) { (Invoke-Adb shell $cmd) -join "`n" }
 
-& adb @adbArgs wait-for-device
+Invoke-Adb wait-for-device | Out-Null
 Sh 'mount -o remount,rw /system' | Out-Null
 if ((Sh 'ls /system/bin/initmifiservice.sh.orig 2>/dev/null').Trim()) {
     Sh 'cp /system/bin/initmifiservice.sh.orig /system/bin/initmifiservice.sh; chmod 755 /system/bin/initmifiservice.sh' | Out-Null

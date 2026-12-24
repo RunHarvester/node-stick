@@ -48,6 +48,16 @@ struct Login {
     output: Arc<Mutex<String>>,
 }
 
+impl Inner {
+    /// Whether a sign-in is still running. Its `login` entry stays until the panel has read the outcome, and a panel
+    /// that was closed never does.
+    fn login_open(&mut self) -> bool {
+        self.login
+            .as_mut()
+            .is_some_and(|login| matches!(login.child.try_wait(), Ok(None)))
+    }
+}
+
 #[derive(Clone)]
 pub struct Node(Arc<Mutex<Inner>>);
 
@@ -75,8 +85,8 @@ impl Node {
         let mut backoff = Duration::from_secs(5);
         loop {
             let (enabled, kick) = {
-                let inner = self.0.lock().unwrap();
-                (inner.enabled && inner.login.is_none(), inner.kick)
+                let mut inner = self.0.lock().unwrap();
+                (inner.enabled && !inner.login_open(), inner.kick)
             };
             if !enabled || self.status_map().get("Signed in").map(String::as_str) != Some("yes") {
                 self.set_state(if enabled { "signed_out" } else { "stopped" });
@@ -84,6 +94,12 @@ impl Node {
                 continue;
             }
 
+            // Checked again and started under one lock: while `status` ran, the owner may have switched the node off or
+            // opened a sign-in, and neither found a child to stop.
+            let mut inner = self.0.lock().unwrap();
+            if !inner.enabled || inner.login_open() {
+                continue;
+            }
             let spawned = command()
                 .arg("run")
                 .stdin(Stdio::null())
@@ -93,6 +109,7 @@ impl Node {
             let mut child = match spawned {
                 Ok(child) => child,
                 Err(error) => {
+                    drop(inner);
                     self.push_log(format!("rh-stick: cannot start rh-node: {error}"));
                     self.set_state("error");
                     self.wait_for_kick(kick, backoff);
@@ -113,12 +130,10 @@ impl Node {
                     }
                 });
             }
-            {
-                let mut inner = self.0.lock().unwrap();
-                inner.child = Some(child);
-                inner.state = "running".into();
-                inner.started = Some(Instant::now());
-            }
+            inner.child = Some(child);
+            inner.state = "running".into();
+            inner.started = Some(Instant::now());
+            drop(inner);
 
             let code = loop {
                 thread::sleep(Duration::from_millis(500));
@@ -230,6 +245,7 @@ impl Node {
         let mut inner = self.0.lock().unwrap();
         if let Some(mut old) = inner.login.take() {
             let _ = old.child.kill();
+            let _ = old.child.wait();
         }
         let mut child = command()
             .args(["login", "--manual"])
@@ -247,6 +263,7 @@ impl Node {
         .flatten()
         {
             let output = output.clone();
+            let node = self.clone();
             thread::spawn(move || {
                 let mut stream = stream;
                 let mut buffer = [0u8; 512];
@@ -259,6 +276,8 @@ impl Node {
                         .unwrap()
                         .push_str(&String::from_utf8_lossy(&buffer[..read]));
                 }
+                // The sign-in ended: the supervisor looks again, whether or not a panel is open to ask.
+                node.0.lock().unwrap().kick += 1;
             });
         }
         let stdin = child.stdin.take();
@@ -394,6 +413,25 @@ mod tests {
 
     fn args(value: Value) -> Result<Vec<String>, String> {
         limit_args(value.as_object().unwrap())
+    }
+
+    #[test]
+    fn a_finished_sign_in_is_not_open_though_nobody_asked_for_it() {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        child.wait().unwrap();
+        let mut inner = Inner {
+            login: Some(Login {
+                child,
+                stdin: None,
+                output: Arc::default(),
+            }),
+            ..Inner::default()
+        };
+        assert!(!inner.login_open());
     }
 
     #[test]

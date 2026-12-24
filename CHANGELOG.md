@@ -7,9 +7,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-24
+
+### Changed
+
+- The bundle ships RunHarvester Node 0.1.3.
+
 ### Fixed
 
 - The node log in the panel no longer shows raw colour codes.
+- Clients that stall or never read their answer no longer block the panel, and it opens port 80 again after a network
+  error instead of staying unreachable until a reboot.
+- The node starts after a sign-in even when the panel was closed meanwhile, and no longer starts when it is switched
+  off at the moment it was being launched.
+- Saving limits keeps the schedule and the QUIC switch unless they were changed; the form shows the saved schedule.
+- Losing power while a setting is saved no longer risks an empty configuration and a new panel password.
+- `uninstall.ps1` stops with the error when adb fails instead of reporting success.
+
+### Security
+
+- The panel answers only private addresses, so a job carried by the node cannot reach it through the stick's own public
+  address.
+- Changing the panel password signs out every other session.
 
 ## [0.1.0] - 2026-12-10
 
